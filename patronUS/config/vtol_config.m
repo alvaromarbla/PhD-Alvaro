@@ -19,7 +19,7 @@ if versions.AC_version == "2Wings"
     % Battery (ideal or Shepherd pack, params.batt): set by battery_config
     % inside cruise_config, with versions.Batt_version
 
-    % Transcription (drops the settings of the time-dependent cruise)
+    % Transcription
     params.ocp        = struct();
     params.ocp.N      = 40;                       % Number of collocation intervals
     params.ocp.tf_ref = 10;                        % [s] Reference time (min-time objective scaling)

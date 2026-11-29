@@ -19,7 +19,7 @@ for k = 1:numel(tf_sweep)
     end
     chk = check_ocp_guess(g, dynamics_fcn, constraint_fcn, bounds, models, params);
     candidates{k} = g;
-    sweep(k).tf  = tf_sweep(k);
+    sweep(k).tf  = g.tf;         % The guess may set its own tf (tf_sweep = NaN)
     sweep(k).obj = full(objective_fcn(g, models, params));
     for f = {'feasible', 'bound_viol', 'bc_viol', 'path_viol', 'dyn_res', 'trim_viol'}
         sweep(k).(f{1}) = chk.(f{1});

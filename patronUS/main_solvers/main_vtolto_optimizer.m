@@ -184,7 +184,10 @@ if solve_ok
     % Generic post-processing on the flight history (same functions as the cruise)
     fh = flight_history(results, params, 'vtolto');
     plot_trajectory_results(fh, params) % Images/vtolto_results.pdf
-    plot_model_maps(results.dbg, models, 'vtolto_model_maps', results.t) % Trajectory on the CT/CP maps and CL/CD polars
+    % Trajectory on the CT/CP maps and CL/CD polars; hover nodes (|v| < V_eps,
+    % alpha regularised to 0, so phi = epsilon) drawn hollow
+    hover = hypot(results.vx, results.vh) < params.V_eps;
+    plot_model_maps(results.dbg, models, 'vtolto_model_maps', results.t, hover)
     plot_battery_results(fh, params) % Shepherd battery only
     plot_constraint_activity(activity, [], 'vtolto_constraint_activity') % Multipliers and limits per node
     if params.post.animate

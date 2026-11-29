@@ -11,12 +11,20 @@ PATRONUS (Performance Analysis, Trajectory Routing and Optimized Navigation for 
 There is no build, lint or test suite. Everything runs inside MATLAB:
 
 - Requires CasADi for MATLAB on the path (`import casadi.*`, IPOPT solver). Nothing in the repo calls `addpath`, so `patronUS/` and all its subfolders must be added to the MATLAB path manually (e.g. `addpath(genpath('patronUS'))`).
-- Entry point: run `main_solvers/main_cruise_optimizer.m` (a script, not a function). The `versions` struct at its top selects aircraft, model variants, constraint set and objective.
+- Entry points (scripts, not functions): the trajectory segments `main_solvers/main_vtolto_optimizer.m` (VTOL take-off), `main_transition_optimizer.m` (hover-to-cruise transition) and `main_cruise_optimizer.m` (cruise), plus the legacy single-point trim `main_cruise_steady.m`. The `versions` struct at the top of each selects aircraft, model variants, dynamics, constraint set, objective, initial guess and transcription.
 - `main_solvers/main_cruise.m` is an older fmincon/SQP version that no longer matches the current `cruise_config` signature.
 
 ## Architecture
 
-The optimizer is a single-point (steady cruise) NLP built with CasADi `Opti` and solved with IPOPT. The flow in `main_cruise_optimizer.m`:
+### Trajectory segments (take-off, transition, cruise)
+
+All three share one pipeline, so they can later be chained into a multiphase problem: same 3-DOF dynamics (`vtolto_dynamics_3GDL`), path constraints (`vtolto_path_constraints_3GDL`) and actuators; they differ only in their config (`vtol_config` → `transition_config` / `cruise_segment_config`, each building on `vtol_config`, with an optional `link` struct for the hand-over conditions) and objective. Flow: `select_initial_guess` (+ `check_ocp_guess`) → per transcription stage `define_ocp_variables` → `build_continuous_model` → `transcribe_ocp` → IPOPT → `unpack_ocp_solution`, warm-starting the next stage. Each field of `bounds.states` / `bounds.controls` defines a row of the state/control matrix (`x0`, `xf`, `dx0`, `dxf`, `periodic`, `init`, `rate_max`). Post-processing goes through `flight_history` → `plot_trajectory_results`, `plot_model_maps`, `plot_battery_results`, `plot_constraint_activity`, `plotConvergenceMetrics`.
+
+The cruise is a max-range trimmed level flight at h0 (Fx = Fh = M = 0 at every node, `cruise_path_constraints_3GDL`, so vh = 0 and vx is one constant, free speed) until SOC_f (Shepherd) or an energy budget (ideal battery), tf free; its initial guess is the level-flight trim at V0 (`trim_level_flight_3GDL`) held constant (`cruise_trim_guess_3GDL`).
+
+### Steady single-point trim (legacy)
+
+`main_cruise_steady.m` is a single-point (steady cruise) NLP built with CasADi `Opti` and solved with IPOPT. Its flow:
 
 1. **`versions` struct** chooses `AC_version` (`"1Wing"` / `"2Wings"`), per-coefficient model variants (`CL/CD/CM/CT/CP/CH_version`: `'analytical'`, `'dummy'`, `'bspline'`, `'zeros'` depending on the model), `constraints` and `objective`.
 2. **`config/cruise_config.m`** returns `params` (mass, geometry, propeller data, atmosphere), `bounds.vars` and `models`. Each field of `bounds.vars` is `struct('min','max','init')` and **defines a decision variable**: the main script builds the `X` vector dynamically from `fieldnames(bounds.vars)`, so adding/removing/commenting a variable there changes the problem. Variables are accessed by name via `X_struct.<name>` in objectives/constraints.

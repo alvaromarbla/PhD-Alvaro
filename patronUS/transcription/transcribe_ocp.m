@@ -11,6 +11,12 @@ function ocp = transcribe_ocp(vars, model, method, bounds)
 %     - terminal derivative conditions dx/dt(tf) = dxf, if present: with
 %       dxf = 0 on velocities and rates the final state is an equilibrium
 %       (trimmed), not just a point where the velocity crosses zero
+%     - periodic conditions x(tf) = x(0), if periodic is true: the state
+%       is free at both ends but equal (e.g. the cruise speed, so the
+%       segment gets no free kinetic energy from its end points)
+%     - initial derivative conditions dx/dt(0) = dx0, if present: a segment
+%       that starts from an equilibrium (e.g. the transition from a trimmed
+%       hover) starts with zero accelerations, not just zero velocity
 %     - actuator rate limits |du/dt| <= rate_max on controls that set
 %       rate_max (control_rate_constraints)
 %   Defects and boundary conditions are divided by vars.x_scale so all
@@ -70,6 +76,12 @@ for i = 1:vars.nx
     if isfield(cfg, 'dxf') && ~isnan(cfg.dxf)
         bc{end+1, 1} = (Fk(i,end) - cfg.dxf)/vars.x_scale(i); %#ok<AGROW>
     end
+    if isfield(cfg, 'dx0') && ~isnan(cfg.dx0)
+        bc{end+1, 1} = (Fk(i,1) - cfg.dx0)/vars.x_scale(i); %#ok<AGROW>
+    end
+    if isfield(cfg, 'periodic') && cfg.periodic
+        bc{end+1, 1} = (vars.X(i,end) - vars.X(i,1))/vars.x_scale(i); %#ok<AGROW>
+    end
 end
 bc      = vertcat(bc{:});
 bc_ineq = vertcat(bc_ineq{:});
@@ -107,6 +119,11 @@ for i = 1:vars.nx
 end
 for i = 1:vars.nu
     ocp.traj.(vars.control_names{i}) = vars.U(i,:);
+end
+% State derivatives at the nodes (model f(x,u)), for objectives on the
+% accelerations (e.g. minimum jerk of the transition)
+for i = 1:vars.nx
+    ocp.traj.xdot.(vars.state_names{i}) = Fk(i,:);
 end
 
 end

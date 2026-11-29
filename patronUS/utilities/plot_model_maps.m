@@ -1,4 +1,4 @@
-function plot_model_maps(op, models, name, t)
+function plot_model_maps(op, models, name, t, hover)
 % Operating points of a solution on the aerodynamic and propeller models
 % (2Wings): where the trajectory, or the steady point, sits in each map.
 %   Top:    CT(J, phi) and CP(J, phi) maps with the path of rotor 1 (o) and
@@ -11,8 +11,13 @@ function plot_model_maps(op, models, name, t)
 % models: models_config output; name: output PDF in Images/
 % t: time of each point (optional), colours the points; omitted for a
 %    single steady point
+% hover: logical row (optional), points drawn hollow: nodes slower than
+%    the airspeed regularisation V_eps (VTOL hover), where alpha falls
+%    back to 0 and phi = epsilon, so their aero angles are not physical
 
 if nargin < 4 || isempty(t), t = []; end
+if nargin < 5 || isempty(hover), hover = false(size(op.J1)); end
+hover = logical(reshape(hover, 1, []));
 
 J1 = op.J1;  J2 = op.J2;
 phi1 = rad2deg(op.phi1);  phi2 = rad2deg(op.phi2);
@@ -48,8 +53,9 @@ for m = 1:2
     colorbar;
     plot(J1, phi1, '-', 'Color', [0.2 0.2 0.2], 'LineWidth', 1, 'HandleVisibility', 'off');
     plot(J2, phi2, '-', 'Color', [0.2 0.2 0.2], 'LineWidth', 1, 'HandleVisibility', 'off');
-    plot_points(J1, phi1, 'o', t, 'rotor 1');
-    plot_points(J2, phi2, 's', t, 'rotor 2');
+    plot_points(J1, phi1, 'o', t, 'rotor 1', hover);
+    plot_points(J2, phi2, 's', t, 'rotor 2', hover);
+    hover_legend(hover);
     if numel(J1) > 1
         text(J1(1), phi1(1), '  $t_0$', 'FontSize', 11);
         text(J1(end), phi1(end), '  $t_f$', 'FontSize', 11);
@@ -76,16 +82,17 @@ for s = 1:size(surfaces, 1)
     if ~isempty(surfaces{s,2})
         CL = eval_map(surfaces{s,2}, deg2rad(a_grid));
         plot(a_grid, CL, 'Color', [0 0.45 0.74], 'LineWidth', 1.5, 'DisplayName', '$C_L$');
-        plot_points(a_pts, eval_map(surfaces{s,2}, deg2rad(a_pts)), 'o', t, '');
+        plot_points(a_pts, eval_map(surfaces{s,2}, deg2rad(a_pts)), 'o', t, '', hover);
     end
     CD = eval_map(surfaces{s,3}, deg2rad(a_grid));
     plot(a_grid, CD, 'Color', [0.85 0.33 0.10], 'LineWidth', 1.5, 'DisplayName', '$C_D$');
     if s < 4
-        plot_points(a_pts, eval_map(surfaces{s,3}, deg2rad(a_pts)), 's', t, '');
+        plot_points(a_pts, eval_map(surfaces{s,3}, deg2rad(a_pts)), 's', t, '', hover);
     else
-        plot_points(a_pts(1,:), eval_map(surfaces{s,3}, deg2rad(a_pts(1,:))), 'o', t, 'nacelle 1');
-        plot_points(a_pts(2,:), eval_map(surfaces{s,3}, deg2rad(a_pts(2,:))), 's', t, 'nacelle 2');
+        plot_points(a_pts(1,:), eval_map(surfaces{s,3}, deg2rad(a_pts(1,:))), 'o', t, 'nacelle 1', hover);
+        plot_points(a_pts(2,:), eval_map(surfaces{s,3}, deg2rad(a_pts(2,:))), 's', t, 'nacelle 2', hover);
     end
+    hover_legend(hover);
     xlim(a_lim);
     xlabel([surfaces{s,5} ' [deg]']); title(surfaces{s,1});
     legend('Location', 'best');
@@ -128,19 +135,33 @@ fm   = f.map(prod(sz));
 Z    = reshape(full(fm(args{:})), sz);
 end
 
-function plot_points(x, y, marker, t, label)
+function plot_points(x, y, marker, t, label, hover)
 % Operating points, coloured by time (parula, dark blue = start, yellow =
 % end, as RGB so the axes colormap of the maps is not used) or plain black
-% for a single point / no time
+% for a single point / no time. Hover points (|v| < V_eps) are hollow:
+% white face, edge in the time colour.
 vis = 'on';
 if isempty(label), vis = 'off'; end
 if isempty(t) || numel(x) == 1
     plot(x, y, marker, 'MarkerSize', 8, 'MarkerFaceColor', 'k', 'MarkerEdgeColor', 'w', ...
          'LineStyle', 'none', 'DisplayName', label, 'HandleVisibility', vis);
-else
-    cmap = parula(256);
-    k    = 1 + round(255*(t - t(1))/max(t(end) - t(1), eps));
-    scatter(x, y, 55, cmap(k,:), marker, 'filled', 'MarkerEdgeColor', 'k', 'LineWidth', 0.5, ...
-            'DisplayName', label, 'HandleVisibility', vis);
+    return
+end
+cmap = parula(256);
+k    = 1 + round(255*(t - t(1))/max(t(end) - t(1), eps));
+fly  = ~hover;
+scatter(x(fly), y(fly), 55, cmap(k(fly),:), marker, 'filled', 'MarkerEdgeColor', 'k', 'LineWidth', 0.5, ...
+        'DisplayName', label, 'HandleVisibility', vis);
+if any(hover)
+    scatter(x(hover), y(hover), 55, cmap(k(hover),:), marker, 'MarkerFaceColor', 'w', 'LineWidth', 1.8, ...
+            'HandleVisibility', 'off');
+end
+end
+
+function hover_legend(hover)
+% Legend entry for the hollow hover markers
+if any(hover)
+    plot(NaN, NaN, 'o', 'MarkerSize', 7, 'MarkerFaceColor', 'w', 'MarkerEdgeColor', [0.3 0.3 0.3], ...
+         'LineWidth', 1.5, 'LineStyle', 'none', 'DisplayName', 'hover, $|v| < V_\epsilon$');
 end
 end

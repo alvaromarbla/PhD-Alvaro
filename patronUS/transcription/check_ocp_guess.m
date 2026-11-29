@@ -5,13 +5,13 @@ function chk = check_ocp_guess(guess, dynamics_fcn, constraint_fcn, bounds, mode
 %   done with the same Function the NLP uses. Checks, at every point:
 %     bound_viol: state/control box bounds and tf bounds, as a fraction of
 %                 each variable's range
-%     bc_viol:    boundary conditions x0, xf (and xf_min/xf_max), same scaling
+%     bc_viol:    boundary conditions x0, xf (and xf_min/xf_max, periodic), same scaling
 %     path_viol:  max(c) and max|ceq| of constraint_fcn, and the actuator
 %                 rate limits |du/dt|/rate_max - 1 (all normalised)
 %     dyn_res:    max over states of |f(x,u) - dx/dt| / (x_scale/tf), with
 %                 dx/dt the numerical derivative of the guess and x_scale
 %                 the state scaling of define_ocp_variables
-%     trim_viol:  terminal derivative conditions dxf (trimmed final state),
+%     trim_viol:  derivative conditions dxf / dx0 (trimmed final / initial state),
 %                 |f(x(tf),u(tf)) - dxf| with the same scaling as dyn_res
 %   chk.feasible is true when the first three are ~0 and dyn_res and
 %   trim_viol are below params.ocp.guess_dyn_tol.
@@ -36,6 +36,7 @@ for i = 1:numel(state_names)
     if ~isnan(cfg.xf), bc_viol = max(bc_viol, abs(y(end) - cfg.xf)/span); end
     if isfield(cfg, 'xf_max'), bc_viol = max(bc_viol, (y(end) - cfg.xf_max)/span); end
     if isfield(cfg, 'xf_min'), bc_viol = max(bc_viol, (cfg.xf_min - y(end))/span); end
+    if isfield(cfg, 'periodic') && cfg.periodic, bc_viol = max(bc_viol, abs(y(end) - y(1))/span); end
 end
 for i = 1:numel(control_names)
     bound_viol = max(bound_viol, range_violation(guess.(control_names{i}), bounds.controls.(control_names{i})));
@@ -78,6 +79,10 @@ for i = 1:numel(state_names)
     if isfield(cfg, 'dxf') && ~isnan(cfg.dxf)
         % Terminal trim with the model derivative: the guess must end in equilibrium
         trim_viol = max(trim_viol, abs(xdot_mod(i,end) - cfg.dxf)/scale);
+    end
+    if isfield(cfg, 'dx0') && ~isnan(cfg.dx0)
+        % Same at the start of a segment that leaves an equilibrium
+        trim_viol = max(trim_viol, abs(xdot_mod(i,1) - cfg.dx0)/scale);
     end
 end
 
