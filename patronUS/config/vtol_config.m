@@ -1,10 +1,15 @@
-function [params, bounds, models] = vtol_config(versions)
+function [params, bounds, models] = vtol_config(versions, link)
 % VTOL take-off segment configuration.
 % Aircraft data (mass, geometry, propellers, atmosphere) and models are taken
 % from cruise_config so both segments share one aircraft definition; only
 % the segment parameters and the trajectory bounds are defined here.
+%
+% link (optional): mission-level overrides (main_mission_optimizer). Fields:
+%   h_to [m] climb height of the take-off
 
 import casadi.*
+
+if nargin < 2, link = struct(); end
 
 if versions.AC_version == "2Wings"
 
@@ -15,6 +20,7 @@ if versions.AC_version == "2Wings"
     params.h_to  = 30;                             % [m] Take-off target altitude
     params.x_TO  = 2;                            % [m] Max horizontal displacement at the end of the take-off
     params.V_eps = 0.5;                            % [m/s] Airspeed regularisation at hover
+    if isfield(link, 'h_to'), params.h_to = link.h_to; end
 
     % Battery (ideal or Shepherd pack, params.batt): set by battery_config
     % inside cruise_config, with versions.Batt_version

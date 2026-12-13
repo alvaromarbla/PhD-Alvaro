@@ -35,15 +35,21 @@ rows = struct([]);
 %% Path constraints, final-state inequalities and actuator rates
 % con_ineq = [c_path(:); bc_ineq; rate limits]
 
+% Nodes carrying path constraints (all, or all but the first in a linked
+% phase of a multiphase problem, see transcribe_ocp)
+nodes_p = 1:N1;
+if isfield(ocp, 'path_nodes'), nodes_p = ocp.path_nodes; end
+n_pc = model.n_c*numel(nodes_p);
+
 lam_c    = full(value_fcn(opti.dual(con_ineq)));
-lam_path = reshape(lam_c(1:model.n_c*N1), model.n_c, N1);
-lam_bc   = lam_c(model.n_c*N1 + (1:ocp.n_bc_ineq));
-lam_rate = lam_c(model.n_c*N1 + ocp.n_bc_ineq + (1:ocp.n_rate));
+lam_path = reshape(lam_c(1:n_pc), model.n_c, numel(nodes_p));
+lam_bc   = lam_c(n_pc + (1:ocp.n_bc_ineq));
+lam_rate = lam_c(n_pc + ocp.n_bc_ineq + (1:ocp.n_rate));
 % Midpoint path rows (Hermite-Simpson) follow; they are not reported here
 
 for k = 1:model.n_c
-    c = results.c_path(k,:);
-    rows = [rows, make_row(model.c_names{k}, 'path', t, c, 0, -c, lam_path(k,:))]; %#ok<AGROW>
+    c = results.c_path(k,nodes_p);
+    rows = [rows, make_row(model.c_names{k}, 'path', t(nodes_p), c, 0, -c, lam_path(k,:))]; %#ok<AGROW>
 end
 for k = 1:numel(ocp.bc_ineq_names)
     c = full(value_fcn(ocp.bc_ineq(k)));
@@ -62,6 +68,7 @@ end
 for i = 1:vars.nx
     name  = vars.state_names{i};
     nodes = vars.con.X_nodes{i}; % Nodes fixed by boundary conditions are not bounded
+    if isempty(nodes), continue; end
     [lo, up] = bound_dual(value_fcn, opti, vars.con.X{i});
     rows = [rows, bound_rows(name, t(nodes), results.(name)(nodes), lo, up, bounds.states.(name))]; %#ok<AGROW>
 end

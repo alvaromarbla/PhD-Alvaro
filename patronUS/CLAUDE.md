@@ -12,6 +12,7 @@ There is no build, lint or test suite. Everything runs inside MATLAB:
 
 - Requires CasADi for MATLAB on the path (`import casadi.*`, IPOPT solver). Nothing in the repo calls `addpath`, so `patronUS/` and all its subfolders must be added to the MATLAB path manually (e.g. `addpath(genpath('patronUS'))`).
 - Entry points (scripts, not functions): the trajectory segments `main_solvers/main_vtolto_optimizer.m` (VTOL take-off), `main_transition_optimizer.m` (hover-to-cruise transition) and `main_cruise_optimizer.m` (cruise), plus the legacy single-point trim `main_cruise_steady.m`. The `versions` struct at the top of each selects aircraft, model variants, dynamics, constraint set, objective, initial guess and transcription.
+- Multiphase mission: `main_solvers/main_mission_optimizer.m` (S1 take-off → S2 hover hold → S3 transition → S4 max-range cruise to SOC_f), with mission parameters in `config/mission_config.m`.
 - `main_solvers/main_cruise.m` is an older fmincon/SQP version that no longer matches the current `cruise_config` signature.
 
 ## Architecture
@@ -21,6 +22,14 @@ There is no build, lint or test suite. Everything runs inside MATLAB:
 All three share one pipeline, so they can later be chained into a multiphase problem: same 3-DOF dynamics (`vtolto_dynamics_3GDL`), path constraints (`vtolto_path_constraints_3GDL`) and actuators; they differ only in their config (`vtol_config` → `transition_config` / `cruise_segment_config`, each building on `vtol_config`, with an optional `link` struct for the hand-over conditions) and objective. Flow: `select_initial_guess` (+ `check_ocp_guess`) → per transcription stage `define_ocp_variables` → `build_continuous_model` → `transcribe_ocp` → IPOPT → `unpack_ocp_solution`, warm-starting the next stage. Each field of `bounds.states` / `bounds.controls` defines a row of the state/control matrix (`x0`, `xf`, `dx0`, `dxf`, `periodic`, `init`, `rate_max`). Post-processing goes through `flight_history` → `plot_trajectory_results`, `plot_model_maps`, `plot_battery_results`, `plot_constraint_activity`, `plotConvergenceMetrics`.
 
 The cruise is a max-range trimmed level flight at h0 (Fx = Fh = M = 0 at every node, `cruise_path_constraints_3GDL`, so vh = 0 and vx is one constant, free speed) until SOC_f (Shepherd) or an energy budget (ideal battery), tf free; its initial guess is the level-flight trim at V0 (`trim_level_flight_3GDL`) held constant (`cruise_trim_guess_3GDL`).
+
+### Multiphase mission
+
+`main_mission_optimizer` chains the segments without merging their formulations: each phase keeps its own config, dynamics, path constraints (e.g. the cruise trim only in S4), bounds and objective from the registry. The configs accept a `link` struct for the hand-over values (`vtol_config`: `h_to`; `transition_config`: `h0, SOC0, x0, E0, V_f, theta_f`; `cruise_segment_config`: `h0, V0, theta0, SOC0, SOC_f, x0, E0`), so x and E are mission-cumulative. Two steps, both through `run_ocp_segment` / `build_ocp_phase` (the same in-segment pipeline as a function):
+1. Chain: S1 (ends with du/dt = d²u/dt² = 0) → S2 simulated (`hover_hold_3GDL`, controls held, RK4) → S4 standalone for the max-range speed V* → S3 to V* → S4 from the end of S3.
+2. Joint NLP: S1, S3, S4 as phases of one Opti, S2 as the RK4 map between them, `link_phases` at the junctions (states, controls, du/dt, d²u/dt² via `control_end_derivatives`), J = Σ w_k J_k, warm-started from the chain. A linked phase uses `transcribe_ocp(..., struct('skip_path_start', true))` and drops its x0/dx0 conditions, since the previous phase already imposes them at the shared node (duplicates are degenerate).
+`cruise_time_dependent` (top of the script) picks the S4 model: `true` = time-dependent cruise OCP with the Shepherd battery (slow, ~40 min run); `false` = trimmed cruise with an ideal battery of the same pack (`cruise_segment_config` with `link.time_dependent = false`, N = 1, used for V*). In the mission the trimmed end of S3 is then the cruise operating point, held in closed form until (SOC − SOC_f)·E_batt is drawn (`trim_cruise_duration` / `trim_cruise_results`), with the cruise objective evaluated on it (~12 min run); a Shepherd discharge check of that range is printed.
+Post-processing: per-segment pages (`mission_S*`), `concat_flight_history` → `plot_mission_results` for the whole mission and for S1–S3, and the S1–S3 animation.
 
 ### Steady single-point trim (legacy)
 

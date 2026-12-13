@@ -28,6 +28,17 @@ function [params, bounds, models] = cruise_segment_config(versions, link)
 %   V0     [m/s] speed at the start (NaN: free entry speed)
 %   theta0 [rad] pitch at the start (NaN: free)
 %   SOC0   [-]   state of charge at the start (Shepherd battery)
+%   SOC_f  [-]   state of charge at the end (end of the mission)
+%   x0     [m]   horizontal position at the start (mission coordinates)
+%   E0     [J]   energy already consumed at the start (mission total)
+%   time_dependent [true/false] (default true). false: trimmed cruise at
+%          one operating point. Same aircraft (with the Shepherd pack,
+%          its mass and nominal energy E_batt), but the battery is an
+%          ideal energy store: the cruise ends at the energy of the same
+%          charge, E(tf) - E0 = (SOC0 - SOC_f)*E_batt, with no SOC state,
+%          on a single interval (N = 1). Same path constraints (trim at
+%          the nodes) and objective, so it is the steady max-range trim
+%          (max V/P_bus): much faster, but blind to the voltage sag.
 % Without it the standalone values of params.cr are used. In a multiphase
 % formulation these become linkage constraints between the phases.
 
@@ -58,6 +69,14 @@ if isfield(link, 'theta0'), params.cr.theta0 = link.theta0; end
 SOC0 = params.batt.SOC0;
 if isfield(link, 'SOC0'), SOC0 = link.SOC0; end
 params.cr.SOC0 = SOC0;
+if isfield(link, 'SOC_f'), params.cr.SOC_f = link.SOC_f; end
+x0 = 0; if isfield(link, 'x0'), x0 = link.x0; end
+E0 = 0; if isfield(link, 'E0'), E0 = link.E0; end
+params.cr.time_dependent = true;
+if isfield(link, 'time_dependent'), params.cr.time_dependent = link.time_dependent; end
+if ~params.cr.time_dependent
+    params.batt.model = 'ideal';               % Keeps the pack's mass, E_batt and data (params.batt)
+end
 
 % Battery (ideal or Shepherd pack, params.batt), aerodynamic regularisation
 % at hover (params.V_eps) and post-processing: as in vtol_config
@@ -69,6 +88,9 @@ params.cr.SOC0 = SOC0;
 % nodes, which the coarse grid would otherwise allow.
 
 params.ocp.N          = 40;                    % Number of collocation intervals
+if ~params.cr.time_dependent
+    params.ocp.N      = 1;                     % Trim: one operating point, one interval
+end
 params.ocp.tf_ref     = 3600;                  % [s] Reference time
 params.ocp.reg_weight = 1e-3;                  % [-] Control-rate regulariser (control_rate_penalty), 0 = off
 params.ocp.x_ref      = 100e3;                 % [m] Range scaling of the objective (cruise_objective_max_range_soc)
@@ -96,16 +118,16 @@ tf_init   = 3600;                              % [s]
 if strcmp(params.batt.model, 'Shepherd')
     E_f = NaN;                                 % End fixed by SOC
 else
-    E_f = (SOC0 - params.cr.SOC_f)*params.E_batt; % Ideal battery: energy budget of the same charge
+    E_f = E0 + (SOC0 - params.cr.SOC_f)*params.E_batt; % Ideal battery: energy budget of the same charge
 end
 
-bounds.states.x     = struct('min', 0,          'max', 300e3,               'x0', 0,                'xf', NaN, 'init', [0 V_init*tf_init]);
+bounds.states.x     = struct('min', 0,          'max', x0 + 300e3,          'x0', x0,               'xf', NaN, 'init', x0 + [0 V_init*tf_init]);
 bounds.states.h     = struct('min', h0 - params.cr.dh_max, 'max', h0 + params.cr.dh_max, 'x0', h0, 'xf', NaN, 'init', h0);
 bounds.states.vx    = struct('min', 10,         'max', 40,                  'x0', V0,               'xf', NaN, 'init', V_init);
 bounds.states.vh    = struct('min', -2,         'max', 2,                   'x0', 0,                'xf', NaN, 'init', 0);
 bounds.states.theta = struct('min', -theta_lim, 'max', theta_lim,           'x0', params.cr.theta0, 'xf', NaN, 'init', 0);
 bounds.states.q     = struct('min', -0.6,       'max', 0.6,                 'x0', 0,                'xf', NaN, 'init', 0); % Rad/s
-bounds.states.E     = struct('min', 0,          'max', params.E_batt,       'x0', 0,                'xf', E_f, 'init', [0 0.7*params.E_batt]); % Consumed energy in the segment
+bounds.states.E     = struct('min', 0,          'max', params.E_batt,       'x0', E0,               'xf', E_f, 'init', E0 + [0 0.7*params.E_batt]); % Consumed energy (from E0)
 if strcmp(params.batt.model, 'Shepherd')
     bounds.states.SOC = struct('min', 0.05, 'max', 1, 'x0', SOC0, 'xf', params.cr.SOC_f, 'init', [SOC0 params.cr.SOC_f]); % State of charge
 end

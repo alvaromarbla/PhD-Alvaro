@@ -22,6 +22,9 @@ function [params, bounds, models] = transition_config(versions, link)
 %   h0   [m]  altitude at the start (end of the take-off)
 %   SOC0 [-]  state of charge at the start (Shepherd battery)
 %   theta_f [rad] pitch at the end (e.g. from the cruise segment's trim)
+%   V_f  [m/s] speed at the end (e.g. the max-range speed of the cruise)
+%   x0   [m]  horizontal position at the start (mission coordinates)
+%   E0   [J]  energy already consumed at the start (mission total)
 % Without it the standalone values of params.tr are used. In a multiphase
 % formulation these become linkage constraints between the phases.
 
@@ -48,6 +51,9 @@ params.tr.dh_max  = 20;                        % [m] Max climb above the start a
 
 if isfield(link, 'h0'), params.tr.h0 = link.h0; params.tr.h_f = link.h0; end
 if isfield(link, 'theta_f'), params.tr.theta_f = link.theta_f; end
+if isfield(link, 'V_f'), params.tr.V_f = link.V_f; end
+x0 = 0; if isfield(link, 'x0'), x0 = link.x0; end
+E0 = 0; if isfield(link, 'E0'), E0 = link.E0; end
 SOC0 = params.batt.SOC0;
 if isfield(link, 'SOC0'), SOC0 = link.SOC0; end
 
@@ -106,13 +112,13 @@ end
 theta_init = params.tr.theta_f;
 if isnan(theta_init), theta_init = 0; end
 
-bounds.states.x     = struct('min', 0,            'max', x_max,                'x0', 0,  'xf', NaN,                'init', [0 V_f*tf_init/2]);
+bounds.states.x     = struct('min', 0,            'max', x0 + x_max,           'x0', x0, 'xf', NaN,                'init', x0 + [0 V_f*tf_init/2]);
 bounds.states.h     = struct('min', 0,            'max', h0 + params.tr.dh_max, 'x0', h0, 'xf', h_f,                'init', h0);
 bounds.states.vx    = struct('min', 0,            'max', 1.4*V_f,              'x0', 0,  'xf', V_f,                'init', [0 V_f], 'dx0', 0, 'dxf', 0);
 bounds.states.vh    = struct('min', -5,           'max', 5,                    'x0', 0,  'xf', 0,                  'init', 0,       'dx0', 0, 'dxf', 0);
 bounds.states.theta = struct('min', -theta_lim,   'max', theta_lim,            'x0', 0,  'xf', params.tr.theta_f,  'init', [0 theta_init]);
 bounds.states.q     = struct('min', -0.6,         'max', 0.6,                  'x0', 0,  'xf', 0,                  'init', 0,       'dx0', 0, 'dxf', 0); % Rad/s
-bounds.states.E     = struct('min', 0,            'max', params.E_batt,        'x0', 0,  'xf', NaN,                'init', [0 0.01*params.E_batt]); % Consumed energy in the segment
+bounds.states.E     = struct('min', 0,            'max', params.E_batt,        'x0', E0, 'xf', NaN,                'init', E0 + [0 0.01*params.E_batt]); % Consumed energy (from E0)
 if strcmp(params.batt.model, 'Shepherd')
     bounds.states.SOC = struct('min', 0.05, 'max', 1, 'x0', SOC0, 'xf', NaN, 'init', [SOC0 SOC0 - 0.02]); % State of charge
 end

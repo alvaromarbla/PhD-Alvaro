@@ -1,4 +1,4 @@
-function ocp = transcribe_ocp(vars, model, method, bounds)
+function ocp = transcribe_ocp(vars, model, method, bounds, opts)
 %TRANSCRIBE_OCP Transcribe the continuous OCP into constraints on the discrete variables.
 %   On the uniform grid t_k = tau_k*tf, h = tf/N, it builds:
 %     - collocation defects with method.defects (trapezoidal, Hermite-Simpson, ...)
@@ -24,8 +24,19 @@ function ocp = transcribe_ocp(vars, model, method, bounds)
 %     ocp.c <= 0,  ocp.ceq == 0  with ceq = [defects; path ceq; boundary]
 %   ocp.traj holds the symbolic node histories by name (plus t, tf) and is
 %   what the objective functions receive.
+%
+%   opts (optional):
+%     skip_path_start  true: no path constraints at the first node. For a
+%                      phase of a multiphase problem whose first node is
+%                      linked (states and controls) to the last node of the
+%                      previous phase, where that phase already imposes them:
+%                      repeating them gives duplicated (degenerate) active
+%                      constraints, e.g. phi = 90 deg at the hover trim.
+%                      ocp.path_nodes lists the nodes that carry them.
 
 import casadi.*
+
+if nargin < 5, opts = struct(); end
 
 N = vars.N;
 h = vars.tf/N;
@@ -34,6 +45,14 @@ h = vars.tf/N;
 
 F_nodes = model.F.map(N+1);
 [Fk, c_path, ceq_path] = F_nodes(vars.X, vars.U);
+
+path_nodes = 1:N+1;
+if isfield(opts, 'skip_path_start') && opts.skip_path_start
+    path_nodes = 2:N+1;
+end
+c_path   = c_path(:, path_nodes);
+ceq_path = ceq_path(:, path_nodes);
+ocp.path_nodes = path_nodes;
 
 %% Collocation defects
 
@@ -98,8 +117,8 @@ ocp.c   = [c_path(:); bc_ineq; rate_c; c_mid];
 ocp.ceq = [defects(:); ceq_path(:); bc; ceq_mid];
 
 ocp.n_defects = vars.nx*N;
-ocp.n_path_c  = model.n_c*(N+1);
-ocp.n_path_eq = model.n_ceq*(N+1);
+ocp.n_path_c  = model.n_c*numel(path_nodes);
+ocp.n_path_eq = model.n_ceq*numel(path_nodes);
 ocp.n_bc      = size(bc, 1);
 ocp.n_bc_ineq = size(bc_ineq, 1);
 ocp.bc_ineq       = bc_ineq;       % For report_constraint_activity

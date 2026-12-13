@@ -8,10 +8,10 @@ function plot_constraint_activity(activity, max_rows, name)
 % lambda > 0 the constraint binds, and its size says how much relaxing the
 % limit there would lower the objective.
 % With no active constraint, the rows closest to their limits are drawn.
-% max_rows: most panels (default 8); name: output PDF in Images/
+% max_rows: most panels (default 6); name: output PDF in Images/
 % (default 'constraint_activity'). Time in minutes for segments > 2 min.
 
-if nargin < 2 || isempty(max_rows), max_rows = 8; end
+if nargin < 2 || isempty(max_rows), max_rows = 6; end
 if nargin < 3, name = 'constraint_activity'; end
 
 sel = activity([activity.n_active] > 0);

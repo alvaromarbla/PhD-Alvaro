@@ -31,7 +31,7 @@ if nargin < 4 || isnan(tf)
     if shepherd
         tf = discharge_time(P_bus, S.SOC.x0, S.SOC.xf, params.batt, bounds.time.tf.max);
     else
-        tf = S.E.xf/P_bus;
+        tf = (S.E.xf - S.E.x0)/P_bus;          % Energy budget from E(0) (mission-cumulative E)
     end
 end
 

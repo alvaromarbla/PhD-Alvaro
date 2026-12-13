@@ -70,8 +70,11 @@ for i = 1:vars.nx
     if ~isnan(cfg.x0), nodes = nodes(nodes ~= 1);   end
     if ~isnan(cfg.xf), nodes = nodes(nodes ~= N+1); end
     vars.con.X_nodes{i} = nodes;
-    vars.con.X{i} = (cfg.min/s <= vars.Xn(i,nodes) <= cfg.max/s);
-    opti.subject_to(vars.con.X{i});
+    vars.con.X{i} = [];
+    if ~isempty(nodes)  % Both ends fixed on a single interval (e.g. E of the trimmed cruise): nothing to bound
+        vars.con.X{i} = (cfg.min/s <= vars.Xn(i,nodes) <= cfg.max/s);
+        opti.subject_to(vars.con.X{i});
+    end
     opti.set_initial(vars.Xn(i,:), guess_profile(cfg.init, vars.tau)/s);
 end
 

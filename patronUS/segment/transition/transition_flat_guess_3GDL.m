@@ -22,7 +22,7 @@ V_f     = S.vx.xf;
 theta_f = S.theta.xf;
 if isnan(theta_f), theta_f = 0; end
 
-xs  = flat_output_spline(t, tf, [S.x.x0,     S.vx.x0, 0], [V_f*tf/2, V_f,     0]);
+xs  = flat_output_spline(t, tf, [S.x.x0,     S.vx.x0, 0], [S.x.x0 + V_f*tf/2, V_f, 0]);
 hs  = flat_output_spline(t, tf, [S.h.x0,     S.vh.x0, 0], [S.h.xf,   S.vh.xf, 0]);
 ths = flat_output_spline(t, tf, [S.theta.x0, S.q.x0,  0], [theta_f,  S.q.xf,  0]);
 
